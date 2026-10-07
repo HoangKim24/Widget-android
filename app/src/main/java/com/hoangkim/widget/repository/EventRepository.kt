@@ -400,4 +400,15 @@ class EventRepository(context: Context) {
             )
         )
     }
+
+    companion object {
+        @Volatile
+        private var INSTANCE: EventRepository? = null
+
+        fun getInstance(context: Context): EventRepository {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: EventRepository(context.applicationContext).also { INSTANCE = it }
+            }
+        }
+    }
 }

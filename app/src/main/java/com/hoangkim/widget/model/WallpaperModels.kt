@@ -65,8 +65,8 @@ enum class CalendarLayoutType(
     val title: String,
     val iconEmoji: String
 ) {
-    ROWS("rows", "7 Dòng Chi Tiết", "📑"),
-    COLUMNS("columns", "7 Cột Tối Giản", "📊"),
+    ROWS("rows", "7 Dòng", "📑"),
+    COLUMNS("columns", "7 Cột", "📊"),
     FROSTED("frosted", "Kính Mờ", "💎")
 }
 
@@ -93,9 +93,9 @@ enum class CalendarPosition(
     val title: String,
     val yRatio: Float
 ) {
-    TOP("top", "Dưới Đồng Hồ", 0.28f),
-    CENTER("center", "Chính Giữa", 0.42f),
-    BOTTOM("bottom", "Dưới Đáy", 0.56f)
+    TOP("top", "Dưới Giờ", 0.31f),
+    CENTER("center", "Ở Giữa", 0.42f),
+    BOTTOM("bottom", "Dưới Đáy", 0.54f)
 }
 
 // 5. Màu sắc điểm nhấn & Color Hunt (khớp 100% bảng màu iOS)

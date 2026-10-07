@@ -39,10 +39,17 @@ fun DeviceCalendarImportSheet(
     var fetchedItems by remember { mutableStateOf<List<DeviceCalendarSyncManager.SelectableEvent>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
 
+    val coroutineScope = rememberCoroutineScope()
+
     fun loadEvents() {
         isLoading = true
-        fetchedItems = DeviceCalendarSyncManager.fetchEventsForWeek(context, targetMonday)
-        isLoading = false
+        coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val items = DeviceCalendarSyncManager.fetchEventsForWeek(context, targetMonday)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                fetchedItems = items
+                isLoading = false
+            }
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(

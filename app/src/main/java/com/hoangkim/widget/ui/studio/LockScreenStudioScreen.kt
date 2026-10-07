@@ -48,13 +48,14 @@ import com.hoangkim.widget.repository.EventRepository
 import com.hoangkim.widget.wallpaper.FindX9WallpaperRenderer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
 
 enum class StudioTab(val title: String, val iconEmoji: String) {
     BACKGROUND("Nền", "🎨"),
-    LAYOUT("Kiểu Lịch", "📑"),
-    FONT("Chữ", "🔤"),
-    COLOR("Màu Sắc", "🌈"),
-    POSITION("Vị Trí", "↕️")
+    LAYOUT("Bố cục", "📑"),
+    FONT("Phông", "🔤"),
+    COLOR("Màu", "🌈"),
+    POSITION("Vị trí", "↕️")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,8 +112,8 @@ fun LockScreenStudioScreen(
 
     val today = LocalDate.now()
     val daysFromMonday = (today.dayOfWeek.value - 1).toLong()
-    val monday = today.minusDays(daysFromMonday)
-    val weekDays = remember { (0..6).map { monday.plusDays(it.toLong()) } }
+    val monday = remember(today) { today.minusDays(daysFromMonday) }
+    val weekDays = remember(monday) { (0..6).map { monday.plusDays(it.toLong()) } }
     val shortDays = listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
 
     val accent = config.effectiveColor
@@ -177,7 +178,6 @@ fun LockScreenStudioScreen(
 
                 Column(
                     modifier = Modifier.fillMaxSize().padding(12.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // Cụm Nốt Ruồi Camera Selfie & Đồng hồ ColorOS
@@ -189,33 +189,55 @@ fun LockScreenStudioScreen(
                             .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
                     )
 
-                    val currentTimeStr = remember { java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")) }
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Đồng hồ cập nhật thời gian thực (mỗi phút) — không dùng remember cố định
+                    var currentTimeStr by remember { mutableStateOf(java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))) }
+                    LaunchedEffect(Unit) {
+                        while (true) {
+                            val msToNextMinute = 60_000L - (System.currentTimeMillis() % 60_000L)
+                            delay(msToNextMinute)
+                            currentTimeStr = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+                        }
+                    }
                     Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(top = 4.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = currentTimeStr,
-                            fontSize = 44.sp,
-                            fontWeight = FontWeight.Thin,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Light,
                             color = Color.White
                         )
                         val dayNamesLong = listOf("Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy")
                         val dayOfWeekIndex = today.dayOfWeek.value % 7
                         Text(
                             text = "${dayNamesLong[dayOfWeekIndex]}, ${today.dayOfMonth} Thg ${today.monthValue}",
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White.copy(0.85f)
                         )
                     }
 
-                    // Card Lịch Tuần Di Chuyển Theo Vị Trí
+                    // --- Spacer trên theo vị trí config ---
+                    val fineTuneF = config.fineTuneYOffsetDp.coerceIn(-30f, 30f)
+                    when (config.position) {
+                        CalendarPosition.TOP -> {
+                            Spacer(modifier = Modifier.height((6f + fineTuneF.coerceAtLeast(0f)).dp))
+                        }
+                        CalendarPosition.CENTER -> {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                        CalendarPosition.BOTTOM -> {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+
+                    // Card Lịch Tuần (vị trí do weight spacer phía trên quyết định, không dùng offset)
                     CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = config.fontTheme.fontFamily)) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .offset(y = config.fineTuneYOffsetDp.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
                                     if (config.layoutType == CalendarLayoutType.FROSTED)
@@ -252,6 +274,13 @@ fun LockScreenStudioScreen(
                                     )
                                 }
 
+                            // Cache sự kiện theo ngày — tránh gọi filter O(n×7) mỗi recompose
+                            val eventsPerDayPreview = remember(events, weekDays) {
+                                weekDays.associateWith { d ->
+                                    events.filter { it.occurs(d) }.sortedBy { it.startDate }
+                                }
+                            }
+
                             // 3 Kiểu Bố Cục Thật Khớp iOS
                             when (config.layoutType) {
                                 CalendarLayoutType.ROWS -> {
@@ -259,7 +288,7 @@ fun LockScreenStudioScreen(
                                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         weekDays.forEachIndexed { idx, day ->
                                             val isToday = day == today
-                                            val dayEvs = events.filter { it.occurs(day) }.sortedBy { it.startDate }
+                                            val dayEvs = eventsPerDayPreview[day] ?: emptyList()
 
                                             Row(
                                                 modifier = Modifier
@@ -324,7 +353,7 @@ fun LockScreenStudioScreen(
                                     ) {
                                         weekDays.forEachIndexed { idx, day ->
                                             val isToday = day == today
-                                            val dayEvs = events.filter { it.occurs(day) }.sortedBy { it.startDate }
+                                            val dayEvs = eventsPerDayPreview[day] ?: emptyList()
 
                                             Column(
                                                 modifier = Modifier
@@ -375,6 +404,18 @@ fun LockScreenStudioScreen(
                             }
                         }
                     }
+
+                    // Spacer dưới card theo vị trí config
+                    when (config.position) {
+                        CalendarPosition.TOP -> {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                        CalendarPosition.CENTER -> {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                        CalendarPosition.BOTTOM -> {
+                            Spacer(modifier = Modifier.height((6f - fineTuneF.coerceAtMost(0f)).dp))
+                        }
                     }
 
                     // Vân tay quang học Find X9
@@ -403,40 +444,42 @@ fun LockScreenStudioScreen(
                 border = CardDefaults.outlinedCardBorder().copy(brush = Brush.linearGradient(listOf(Color.White.copy(0.12f), Color.White.copy(0.12f))))
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Thanh 4 Sub-Tabs Khớp 100% iOS
+                    // Thanh 5 Sub-Tabs
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         StudioTab.entries.forEach { tab ->
                             val isSelected = selectedTab == tab
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(CircleShape)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .background(if (isSelected) accent else Color.White.copy(alpha = 0.08f))
                                     .clickable { selectedTab = tab }
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = 7.dp, horizontal = 2.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(tab.iconEmoji, fontSize = 11.sp)
                                     Text(
                                         text = tab.title,
-                                        fontSize = 11.sp,
+                                        fontSize = 10.5.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) Color.Black else Color.White.copy(alpha = 0.8f)
+                                        color = if (isSelected) Color.Black else Color.White.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Nội Dung Sub-Tab Đang Chọn
-                    Box(modifier = Modifier.fillMaxWidth().height(65.dp), contentAlignment = Alignment.Center) {
+                    // Nội Dung Sub-Tab Đang Chọn (Chiều cao ổn định 92dp để không giật màn hình khi đổi tab)
+                    Box(modifier = Modifier.fillMaxWidth().height(92.dp), contentAlignment = Alignment.Center) {
                         when (selectedTab) {
                             StudioTab.BACKGROUND -> {
                                 // 1. Sub-Tab Nền: Ảnh Cá Nhân & Các Preset Gradient
@@ -697,6 +740,7 @@ fun LockScreenStudioScreen(
                                                     text = pos.title,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
                                                     color = if (isSelected) Color.Black else Color.White
                                                 )
                                             }
@@ -776,8 +820,9 @@ fun LockScreenStudioScreen(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color.White.copy(alpha = 0.08f))
                                     .clickable {
+                                        var bmp: Bitmap? = null
                                         try {
-                                            val bmp = FindX9WallpaperRenderer.renderWallpaper(
+                                            bmp = FindX9WallpaperRenderer.renderWallpaper(
                                                 baseImage = if (config.preset == WallpaperPreset.CUSTOM) customUserBitmap else null,
                                                 events = events,
                                                 config = config,
@@ -793,6 +838,8 @@ fun LockScreenStudioScreen(
                                             }
                                         } catch (e: Exception) {
                                             Toast.makeText(context, "Lỗi xuất ảnh: ${e.message}", Toast.LENGTH_SHORT).show()
+                                        } finally {
+                                            bmp?.recycle()
                                         }
                                     }
                                     .padding(vertical = 10.dp),
@@ -814,10 +861,11 @@ fun LockScreenStudioScreen(
                                     Brush.linearGradient(listOf(accent, accent.copy(alpha = 0.85f)))
                                 )
                                 .clickable {
+                                    var bmp: Bitmap? = null
                                     try {
                                         val wm = WallpaperManager.getInstance(context)
                                         // includeSystemMockUi = false để ColorOS tự vẽ đồng hồ và vân tay thật
-                                        val bmp = FindX9WallpaperRenderer.renderWallpaper(
+                                        bmp = FindX9WallpaperRenderer.renderWallpaper(
                                             baseImage = if (config.preset == WallpaperPreset.CUSTOM) customUserBitmap else null,
                                             events = events,
                                             config = config,
@@ -834,6 +882,8 @@ fun LockScreenStudioScreen(
                                         }
                                     } catch (e: Exception) {
                                         Toast.makeText(context, "Lỗi cài hình nền: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    } finally {
+                                        bmp?.recycle()
                                     }
                                 }
                                 .padding(vertical = 11.dp),

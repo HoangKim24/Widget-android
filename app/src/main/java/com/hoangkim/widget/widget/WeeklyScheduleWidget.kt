@@ -40,7 +40,7 @@ import java.time.LocalDate
  */
 class WeeklyScheduleWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val repository = EventRepository(context)
+        val repository = EventRepository.getInstance(context)
         val allEvents = repository.events.value
 
         provideContent {

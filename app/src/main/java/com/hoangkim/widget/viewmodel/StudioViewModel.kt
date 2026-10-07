@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * duy trì cấu hình qua vòng đời màn hình và chịu trách nhiệm xuất/áp dụng hình nền.
  */
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
-    val repository = EventRepository(application.applicationContext)
+    val repository = EventRepository.getInstance(application)
 
     val events: StateFlow<List<CalendarEvent>> = repository.events
 

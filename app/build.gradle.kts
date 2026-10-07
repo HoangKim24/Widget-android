@@ -19,11 +19,15 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -69,15 +73,6 @@ dependencies {
 
     // Google ML Kit Text Recognition (OCR thời khóa biểu tiếng Việt)
     implementation("com.google.mlkit:text-recognition:16.0.1")
-
-    // CameraX for OCR Scanning
-    implementation("androidx.camera:camera-camera2:1.4.0")
-    implementation("androidx.camera:camera-lifecycle:1.4.0")
-    implementation("androidx.camera:camera-view:1.4.0")
-
-    // WorkManager & Navigation
-    implementation("androidx.work:work-runtime-ktx:2.10.0")
-    implementation("androidx.navigation:navigation-compose:2.8.4")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

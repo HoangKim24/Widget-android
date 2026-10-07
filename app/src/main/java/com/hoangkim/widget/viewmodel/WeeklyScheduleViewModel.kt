@@ -21,7 +21,7 @@ import java.time.LocalTime
  * sống sót qua quá trình xoay màn hình (configuration changes).
  */
 class WeeklyScheduleViewModel(application: Application) : AndroidViewModel(application) {
-    val repository = EventRepository(application.applicationContext)
+    val repository = EventRepository.getInstance(application)
 
     val events: StateFlow<List<CalendarEvent>> = repository.events
 

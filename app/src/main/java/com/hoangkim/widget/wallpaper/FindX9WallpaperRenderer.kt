@@ -131,16 +131,16 @@ object FindX9WallpaperRenderer {
             canvas.drawText(dateString, targetWidth / 2f, 450f * scaleY, datePaint)
         }
 
-        // 3. TÍNH TOÁN VỊ TRÍ CARD LỊCH
-        val baseTop = when (config.position) {
-            CalendarPosition.TOP -> targetHeight * 0.22f
-            CalendarPosition.CENTER -> targetHeight * 0.32f
-            CalendarPosition.BOTTOM -> targetHeight * 0.44f
-        }
+        // 3. TÍNH TOÁN VỊ TRÍ CARD LỊCH (Tránh đè lên đồng hồ hệ thống màn hình khóa)
+        val baseTop = targetHeight * config.position.yRatio
         val cardTop = baseTop + config.fineTuneYOffsetDp * 2.5f * scaleY
         val marginHorizontal = 44f * scaleX
         val cardRight = targetWidth - marginHorizontal
-        val cardHeight = 1100f * scaleY
+        val hasTodayEvents = events.any { it.occurs(today) }
+        val cardHeight = when (config.layoutType) {
+            CalendarLayoutType.ROWS -> if (hasTodayEvents) 880f * scaleY else 760f * scaleY
+            CalendarLayoutType.COLUMNS, CalendarLayoutType.FROSTED -> 680f * scaleY
+        }
         val cardBottom = cardTop + cardHeight
         val cardRect = RectF(marginHorizontal, cardTop, cardRight, cardBottom)
 

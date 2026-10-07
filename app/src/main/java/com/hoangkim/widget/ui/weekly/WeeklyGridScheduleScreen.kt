@@ -66,17 +66,6 @@ fun WeeklyGridScheduleScreen(
     var weekOffset by remember { mutableIntStateOf(0) }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
 
-    // Input form state
-    var newEventTitle by remember { mutableStateOf("") }
-    var newEventLocation by remember { mutableStateOf("") }
-    var startHour by remember { mutableIntStateOf(7) }
-    var startMinute by remember { mutableIntStateOf(0) }
-    var endHour by remember { mutableIntStateOf(10) }
-    var endMinute by remember { mutableIntStateOf(0) }
-    var selectedCategory by remember { mutableStateOf(EventCategory.WORK) }
-    var isRecurringWeekly by remember { mutableStateOf(false) }
-    var hasReminder by remember { mutableStateOf(true) }
-
     // Dialog state
     var showClearConfirmDialog by remember { mutableStateOf(false) }
     var showRestoreDialog by remember { mutableStateOf(false) }
@@ -401,53 +390,8 @@ fun WeeklyGridScheduleScreen(
             item {
                 ScheduleInputCard(
                     selectedDate = selectedDate,
-                    title = newEventTitle,
-                    onTitleChange = { newEventTitle = it },
-                    location = newEventLocation,
-                    onLocationChange = { newEventLocation = it },
-                    startHour = startHour,
-                    startMinute = startMinute,
-                    endHour = endHour,
-                    endMinute = endMinute,
-                    onTimeChange = { sH, sM, eH, eM ->
-                        startHour = sH
-                        startMinute = sM
-                        endHour = eH
-                        endMinute = eM
-                    },
-                    selectedCategory = selectedCategory,
-                    onCategoryChange = { selectedCategory = it },
-                    isRecurring = isRecurringWeekly,
-                    onRecurringChange = { isRecurringWeekly = it },
-                    hasReminder = hasReminder,
-                    onReminderChange = { hasReminder = it },
-                    onAddEvent = {
-                        if (newEventTitle.trim().isEmpty()) {
-                            Toast.makeText(context, "Vui lòng nhập tên công việc hoặc môn học!", Toast.LENGTH_SHORT).show()
-                            return@ScheduleInputCard
-                        }
-
-                        if (endHour < startHour || (endHour == startHour && endMinute <= startMinute)) {
-                            Toast.makeText(context, "Giờ kết thúc phải diễn ra sau giờ bắt đầu!", Toast.LENGTH_SHORT).show()
-                            return@ScheduleInputCard
-                        }
-
-                        val sDate = LocalDateTime.of(selectedDate, LocalTime.of(startHour, startMinute))
-                        val eDate = LocalDateTime.of(selectedDate, LocalTime.of(endHour, endMinute))
-
-                        repository.addEvent(
-                            CalendarEvent(
-                                title = newEventTitle.trim(),
-                                location = newEventLocation.trim(),
-                                startDate = sDate,
-                                endDate = eDate,
-                                category = selectedCategory,
-                                isRecurringWeekly = isRecurringWeekly,
-                                hasReminder = hasReminder
-                            )
-                        )
-                        newEventTitle = ""
-                        newEventLocation = ""
+                    onAddEvent = { newEvent ->
+                        repository.addEvent(newEvent)
                         Toast.makeText(context, "Đã xếp vào bảng lịch tuần!", Toast.LENGTH_SHORT).show()
                     }
                 )
@@ -712,10 +656,17 @@ fun WeeklyMatrixCard(
                 val shortDayNames = listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
                 val today = LocalDate.now()
 
+                // Cache filter sự kiện cho 7 ngày -- tránh O(n×7) mỗi recompose
+                val eventsPerDay = remember(events, weekDays) {
+                    weekDays.associateWith { day ->
+                        events.filter { it.occurs(day) }.sortedBy { it.startDate }
+                    }
+                }
+
                 weekDays.forEachIndexed { index, day ->
                     val isSelected = day == selectedDate
                     val isToday = day == today
-                    val dayEvents = events.filter { it.occurs(day) }.sortedBy { it.startDate }
+                    val dayEvents = eventsPerDay[day] ?: emptyList()
 
                     Column(
                         modifier = Modifier
@@ -861,14 +812,16 @@ fun ScheduledSlotsSection(
                 }
             } else {
                 events.forEach { ev ->
-                    val isLive = ev.isHappeningNow()
-                    SlotItemView(
-                        event = ev,
-                        isLive = isLive,
-                        onEdit = { onEditEvent(ev) },
-                        onDelete = { onDeleteEvent(ev) }
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    key(ev.id) {
+                        val isLive = ev.isHappeningNow()
+                        SlotItemView(
+                            event = ev,
+                            isLive = isLive,
+                            onEdit = { onEditEvent(ev) },
+                            onDelete = { onDeleteEvent(ev) }
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                 }
             }
         }
@@ -958,28 +911,24 @@ fun SlotItemView(
     }
 }
 
-// KHUNG XẾP LỊCH TRÌNH VÀO NGÀY ĐANG CHỌN (Component 3 - Đã thêm Địa Điểm & Chỉnh Giờ Tự Do)
+// KHUNG XẾP LỊCH TRÌNH VÀO NGÀY ĐANG CHỌN (Component 3 - Tối ưu hóa: State nội bộ tránh recompose toàn màn hình)
 @Composable
 fun ScheduleInputCard(
     selectedDate: LocalDate,
-    title: String,
-    onTitleChange: (String) -> Unit,
-    location: String,
-    onLocationChange: (String) -> Unit,
-    startHour: Int,
-    startMinute: Int,
-    endHour: Int,
-    endMinute: Int,
-    onTimeChange: (Int, Int, Int, Int) -> Unit,
-    selectedCategory: EventCategory,
-    onCategoryChange: (EventCategory) -> Unit,
-    isRecurring: Boolean,
-    onRecurringChange: (Boolean) -> Unit,
-    hasReminder: Boolean,
-    onReminderChange: (Boolean) -> Unit,
-    onAddEvent: () -> Unit
+    onAddEvent: (CalendarEvent) -> Unit
 ) {
     val dayFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+    val context = LocalContext.current
+
+    var title by remember { mutableStateOf("") }
+    var location by remember { mutableStateOf("") }
+    var startHour by remember { mutableIntStateOf(7) }
+    var startMinute by remember { mutableIntStateOf(0) }
+    var endHour by remember { mutableIntStateOf(10) }
+    var endMinute by remember { mutableIntStateOf(0) }
+    var selectedCategory by remember { mutableStateOf(EventCategory.WORK) }
+    var isRecurring by remember { mutableStateOf(false) }
+    var hasReminder by remember { mutableStateOf(true) }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1010,7 +959,7 @@ fun ScheduleInputCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 OutlinedTextField(
                     value = title,
-                    onValueChange = onTitleChange,
+                    onValueChange = { title = it },
                     placeholder = { Text("Ví dụ: Toán Cao Cấp, Họp Team, Đi Gym...", color = Color.White.copy(0.35f), fontSize = 13.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1032,7 +981,7 @@ fun ScheduleInputCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 OutlinedTextField(
                     value = location,
-                    onValueChange = onLocationChange,
+                    onValueChange = { location = it },
                     placeholder = { Text("Ví dụ: Phòng A.201, Tầng 3, Google Meet...", color = Color.White.copy(0.35f), fontSize = 13.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -1061,7 +1010,6 @@ fun ScheduleInputCard(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 // Hai nút chọn giờ tự do (TimePickerDialog)
-                val cardContext = LocalContext.current
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1074,10 +1022,13 @@ fun ScheduleInputCard(
                             .background(Color.White.copy(0.06f))
                             .border(1.dp, Color(0xFF2E94FF).copy(0.5f), RoundedCornerShape(8.dp))
                             .clickable {
-                                TimePickerDialog(cardContext, { _, h, m ->
-                                    val newEndH = if (endHour < h || (endHour == h && endMinute <= m)) (h + 2) % 24 else endHour
-                                    val newEndM = if (endHour < h || (endHour == h && endMinute <= m)) m else endMinute
-                                    onTimeChange(h, m, newEndH, newEndM)
+                                TimePickerDialog(context, { _, h, m ->
+                                    startHour = h
+                                    startMinute = m
+                                    if (endHour < h || (endHour == h && endMinute <= m)) {
+                                        endHour = (h + 2) % 24
+                                        endMinute = m
+                                    }
                                 }, startHour, startMinute, true).show()
                             }
                             .padding(vertical = 8.dp, horizontal = 10.dp),
@@ -1097,8 +1048,9 @@ fun ScheduleInputCard(
                             .background(Color.White.copy(0.06f))
                             .border(1.dp, Color(0xFF2E94FF).copy(0.5f), RoundedCornerShape(8.dp))
                             .clickable {
-                                TimePickerDialog(cardContext, { _, h, m ->
-                                    onTimeChange(startHour, startMinute, h, m)
+                                TimePickerDialog(context, { _, h, m ->
+                                    endHour = h
+                                    endMinute = m
                                 }, endHour, endMinute, true).show()
                             }
                             .padding(vertical = 8.dp, horizontal = 10.dp),
@@ -1131,9 +1083,12 @@ fun ScheduleInputCard(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(Color.White.copy(0.04f))
                                 .border(1.dp, Color.White.copy(0.08f), RoundedCornerShape(6.dp))
-                                .clickable {
-                                    onTimeChange(times[0], times[1], times[2], times[3])
-                                }
+                            .clickable {
+                                startHour = times[0]
+                                startMinute = times[1]
+                                endHour = times[2]
+                                endMinute = times[3]
+                            }
                                 .padding(vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -1165,7 +1120,7 @@ fun ScheduleInputCard(
                                 .size(30.dp)
                                 .clip(CircleShape)
                                 .background(cat.composeColor)
-                                .clickable { onCategoryChange(cat) },
+                                .clickable { selectedCategory = cat },
                             contentAlignment = Alignment.Center
                         ) {
                             if (isSelected) {
@@ -1191,12 +1146,39 @@ fun ScheduleInputCard(
                     Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = Color(0xFFFBBF24), modifier = Modifier.size(16.dp))
                     Text("Bật nhắc nhở & Báo thức", color = Color.White.copy(0.9f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Switch(checked = hasReminder, onCheckedChange = onReminderChange)
+                Switch(checked = hasReminder, onCheckedChange = { hasReminder = it })
             }
 
             // Nút Xếp Vào Bảng Lịch
             Button(
-                onClick = onAddEvent,
+                onClick = {
+                    if (title.trim().isEmpty()) {
+                        Toast.makeText(context, "Vui lòng nhập tên công việc hoặc môn học!", Toast.LENGTH_SHORT).show()
+                        return@Button
+                    }
+
+                    if (endHour < startHour || (endHour == startHour && endMinute <= startMinute)) {
+                        Toast.makeText(context, "Giờ kết thúc phải diễn ra sau giờ bắt đầu!", Toast.LENGTH_SHORT).show()
+                        return@Button
+                    }
+
+                    val sDate = LocalDateTime.of(selectedDate, LocalTime.of(startHour, startMinute))
+                    val eDate = LocalDateTime.of(selectedDate, LocalTime.of(endHour, endMinute))
+
+                    onAddEvent(
+                        CalendarEvent(
+                            title = title.trim(),
+                            location = location.trim(),
+                            startDate = sDate,
+                            endDate = eDate,
+                            category = selectedCategory,
+                            isRecurringWeekly = isRecurring,
+                            hasReminder = hasReminder
+                        )
+                    )
+                    title = ""
+                    location = ""
+                },
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E94FF)),
                 shape = RoundedCornerShape(12.dp)
