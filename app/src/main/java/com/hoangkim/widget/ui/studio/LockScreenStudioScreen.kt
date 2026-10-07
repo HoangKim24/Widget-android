@@ -905,4 +905,5 @@ fun LockScreenStudioScreen(
         }
     }
 }
+}
 
