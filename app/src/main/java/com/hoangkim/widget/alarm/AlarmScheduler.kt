@@ -10,6 +10,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
+private const val REMINDER_LEAD_MINUTES = 15L
+
 /**
  * Quản lý lên lịch báo thức chính xác từng giây cho lịch trình bằng AlarmManager.
  * Hỗ trợ Android 12+ (Exact Alarm) và tự động tính toán lần đổ chuông tiếp theo cho lịch lặp tuần.
@@ -23,11 +25,18 @@ class AlarmScheduler(private val context: Context) {
             return
         }
 
-        val triggerDateTime = getNextTriggerDateTime(event) ?: return
+        val triggerDateTime = getNextTriggerDateTime(event)
+        if (triggerDateTime == null) {
+            cancelAlarmById(event.id)
+            return
+        }
         val triggerEpochMillis = triggerDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
         // Không đặt báo thức nếu thời điểm đã qua
-        if (triggerEpochMillis <= System.currentTimeMillis()) return
+        if (triggerEpochMillis <= System.currentTimeMillis()) {
+            cancelAlarmById(event.id)
+            return
+        }
 
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             putExtra(AlarmReceiver.EXTRA_EVENT_ID, event.id)
@@ -112,7 +121,7 @@ class AlarmScheduler(private val context: Context) {
         // Lịch không lặp tuần
         if (!event.isRecurringWeekly) {
             val eventDate = event.startDate.toLocalDate()
-            val dt = LocalDateTime.of(eventDate, eventTime)
+            val dt = LocalDateTime.of(eventDate, eventTime).minusMinutes(REMINDER_LEAD_MINUTES)
             return if (dt.isAfter(now)) dt else null
         }
 
@@ -123,6 +132,7 @@ class AlarmScheduler(private val context: Context) {
         for (i in 0..14) {
             if (checkDate.dayOfWeek == targetDayOfWeek) {
                 val candidateDateTime = LocalDateTime.of(checkDate, eventTime)
+                    .minusMinutes(REMINDER_LEAD_MINUTES)
                 if (candidateDateTime.isAfter(now)) {
                     // Kiểm tra ngày kết thúc lặp
                     event.recurrenceEndDate?.let {

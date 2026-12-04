@@ -277,7 +277,8 @@ fun WeeklyGridScheduleScreen(
                                         baseImage = null,
                                         events = events,
                                         targetWidth = sw,
-                                        targetHeight = sh
+                                        targetHeight = sh,
+                                        density = context.resources.displayMetrics.density
                                     )
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                         wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_LOCK)

@@ -2,8 +2,8 @@ package com.hoangkim.widget.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.hoangkim.widget.data.CalendarExportManager
 import com.hoangkim.widget.model.CalendarEvent
-import com.hoangkim.widget.model.EventCategory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,7 +11,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
@@ -41,14 +40,7 @@ class EventRepository(context: Context) {
     }
 
     fun loadEvents() {
-        val loaded = dbHelper.getAllEvents()
-        if (loaded.isEmpty()) {
-            val defaults = generateDefaultSampleEvents()
-            dbHelper.insertBatch(defaults)
-            _events.value = defaults
-        } else {
-            _events.value = loaded
-        }
+        _events.value = dbHelper.getAllEvents()
         syncBackupJson()
     }
 
@@ -268,137 +260,21 @@ class EventRepository(context: Context) {
         return copiedCount
     }
 
-    fun generateIcsString(): String {
-        val sb = StringBuilder()
-        val utcFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
-        sb.appendLine("BEGIN:VCALENDAR")
-        sb.appendLine("VERSION:2.0")
-        sb.appendLine("PRODID:-//HoangKim//LichTuan App//VI")
-        sb.appendLine("CALSCALE:GREGORIAN")
-        sb.appendLine("METHOD:PUBLISH")
-
-        for (e in _events.value) {
-            sb.appendLine("BEGIN:VEVENT")
-            sb.appendLine("UID:${e.id}@hoangkim.widget")
-            sb.appendLine("DTSTAMP:${LocalDateTime.now().format(utcFormatter)}")
-            sb.appendLine("DTSTART:${e.startDate.format(utcFormatter)}")
-            sb.appendLine("DTEND:${e.endDate.format(utcFormatter)}")
-            sb.appendLine("SUMMARY:${e.title}")
-            if (e.location.isNotEmpty()) {
-                sb.appendLine("LOCATION:${e.location}")
-            }
-            sb.appendLine("CATEGORIES:${e.category.displayName}")
-            if (e.isRecurringWeekly) {
-                sb.appendLine("RRULE:FREQ=WEEKLY")
-            }
-            sb.appendLine("END:VEVENT")
-        }
-        sb.appendLine("END:VCALENDAR")
-        return sb.toString()
-    }
-
-    fun getBackupJson(): String {
-        return prefs.getString("saved_events_json", "[]") ?: "[]"
-    }
-
     fun restoreFromJson(jsonString: String): Boolean {
         return try {
-            val list = mutableListOf<CalendarEvent>()
-            val array = JSONArray(jsonString)
-            val isoFmt = DateTimeFormatter.ISO_LOCAL_DATE_TIME
-            val dateFmt = DateTimeFormatter.ISO_LOCAL_DATE
-
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                list.add(
-                    CalendarEvent(
-                        id = obj.optString("id", UUID.randomUUID().toString()),
-                        title = obj.getString("title"),
-                        startDate = LocalDateTime.parse(obj.getString("startDate"), isoFmt),
-                        endDate = LocalDateTime.parse(obj.getString("endDate"), isoFmt),
-                        category = EventCategory.fromId(obj.optString("category", "other")),
-                        isAllDay = obj.optBoolean("isAllDay", false),
-                        isRecurringWeekly = obj.optBoolean("isRecurringWeekly", false),
-                        recurrenceEndDate = if (obj.has("recurrenceEndDate")) LocalDate.parse(obj.getString("recurrenceEndDate"), dateFmt) else null,
-                        hasReminder = obj.optBoolean("hasReminder", true),
-                        location = obj.optString("location", "")
-                    )
-                )
-            }
+            val list = CalendarExportManager.parseBackupJSON(jsonString)
+            val oldEvents = _events.value
             dbHelper.clearAll()
             dbHelper.insertBatch(list)
             _events.value = list
             syncBackupJson()
+            oldEvents.forEach { alarmScheduler.cancelAlarmById(it.id) }
             alarmScheduler.rescheduleAll(list)
             notifyWidgetUpdate()
             true
         } catch (e: Exception) {
             false
         }
-    }
-
-    private fun generateDefaultSampleEvents(): List<CalendarEvent> {
-        val today = LocalDate.now()
-        val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
-
-        return listOf(
-            CalendarEvent(
-                title = "Toán Cao Cấp",
-                location = "Phòng A.201",
-                startDate = LocalDateTime.of(monday, LocalTime.of(7, 30)),
-                endDate = LocalDateTime.of(monday, LocalTime.of(9, 30)),
-                category = EventCategory.WORK,
-                isRecurringWeekly = true
-            ),
-            CalendarEvent(
-                title = "Anh Văn Chuyên Ngành",
-                location = "Phòng B.302",
-                startDate = LocalDateTime.of(monday, LocalTime.of(13, 30)),
-                endDate = LocalDateTime.of(monday, LocalTime.of(15, 30)),
-                category = EventCategory.STUDY,
-                isRecurringWeekly = true
-            ),
-            CalendarEvent(
-                title = "Chạy Bộ Sáng",
-                location = "Công viên",
-                startDate = LocalDateTime.of(monday.plusDays(1), LocalTime.of(6, 0)),
-                endDate = LocalDateTime.of(monday.plusDays(1), LocalTime.of(7, 0)),
-                category = EventCategory.HEALTH,
-                isRecurringWeekly = true
-            ),
-            CalendarEvent(
-                title = "Lập Trình Android",
-                location = "Phòng Lab 3",
-                startDate = LocalDateTime.of(monday.plusDays(2), LocalTime.of(13, 0)),
-                endDate = LocalDateTime.of(monday.plusDays(2), LocalTime.of(16, 0)),
-                category = EventCategory.PERSONAL,
-                isRecurringWeekly = true
-            ),
-            CalendarEvent(
-                title = "Họp Nhóm Đồ Án",
-                location = "Google Meet",
-                startDate = LocalDateTime.of(monday.plusDays(2), LocalTime.of(19, 0)),
-                endDate = LocalDateTime.of(monday.plusDays(2), LocalTime.of(20, 30)),
-                category = EventCategory.FAMILY,
-                isRecurringWeekly = true
-            ),
-            CalendarEvent(
-                title = "Báo Cáo Tiến Độ Tuần",
-                location = "Văn phòng",
-                startDate = LocalDateTime.of(monday.plusDays(4), LocalTime.of(14, 0)),
-                endDate = LocalDateTime.of(monday.plusDays(4), LocalTime.of(15, 30)),
-                category = EventCategory.WORK,
-                isRecurringWeekly = true
-            ),
-            CalendarEvent(
-                title = "Bóng Đá Cuối Tuần",
-                location = "Sân bóng cỏ nhân tạo",
-                startDate = LocalDateTime.of(monday.plusDays(6), LocalTime.of(17, 0)),
-                endDate = LocalDateTime.of(monday.plusDays(6), LocalTime.of(19, 0)),
-                category = EventCategory.HEALTH,
-                isRecurringWeekly = true
-            )
-        )
     }
 
     companion object {

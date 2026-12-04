@@ -100,11 +100,4 @@ class WeeklyScheduleViewModel(application: Application) : AndroidViewModel(appli
         return repository.restoreFromJson(json)
     }
 
-    fun getBackupJson(): String {
-        return repository.getBackupJson()
-    }
-
-    fun generateIcsString(): String {
-        return repository.generateIcsString()
-    }
 }

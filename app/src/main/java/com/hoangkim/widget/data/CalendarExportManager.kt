@@ -10,6 +10,8 @@ import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
@@ -33,7 +35,10 @@ object CalendarExportManager {
 
         val icsDateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
         val icsDateOnlyFormatter = DateTimeFormatter.ofPattern("yyyyMMdd")
-        val nowStr = LocalDateTime.now().format(icsDateTimeFormatter)
+        val nowStr = LocalDateTime.now()
+            .atZone(ZoneId.systemDefault())
+            .withZoneSameInstant(ZoneOffset.UTC)
+            .format(icsDateTimeFormatter)
 
         for (ev in events) {
             sb.append("BEGIN:VEVENT\r\n")
@@ -44,8 +49,14 @@ object CalendarExportManager {
                 sb.append("DTSTART;VALUE=DATE:${ev.startDate.toLocalDate().format(icsDateOnlyFormatter)}\r\n")
                 sb.append("DTEND;VALUE=DATE:${ev.endDate.toLocalDate().plusDays(1).format(icsDateOnlyFormatter)}\r\n")
             } else {
-                sb.append("DTSTART:${ev.startDate.format(icsDateTimeFormatter)}\r\n")
-                sb.append("DTEND:${ev.endDate.format(icsDateTimeFormatter)}\r\n")
+                val startUtc = ev.startDate.atZone(ZoneId.systemDefault())
+                    .withZoneSameInstant(ZoneOffset.UTC)
+                    .format(icsDateTimeFormatter)
+                val endUtc = ev.endDate.atZone(ZoneId.systemDefault())
+                    .withZoneSameInstant(ZoneOffset.UTC)
+                    .format(icsDateTimeFormatter)
+                sb.append("DTSTART:$startUtc\r\n")
+                sb.append("DTEND:$endUtc\r\n")
             }
 
             sb.append("SUMMARY:${escapeICS(ev.title)}\r\n")
@@ -57,7 +68,11 @@ object CalendarExportManager {
             if (ev.isRecurringWeekly) {
                 val until = ev.recurrenceEndDate
                 if (until != null) {
-                    sb.append("RRULE:FREQ=WEEKLY;UNTIL=${until.format(icsDateOnlyFormatter)}T235959Z\r\n")
+                    val untilUtc = until.atTime(23, 59, 59)
+                        .atZone(ZoneId.systemDefault())
+                        .withZoneSameInstant(ZoneOffset.UTC)
+                        .format(icsDateTimeFormatter)
+                    sb.append("RRULE:FREQ=WEEKLY;UNTIL=$untilUtc\r\n")
                 } else {
                     sb.append("RRULE:FREQ=WEEKLY\r\n")
                 }
@@ -119,8 +134,13 @@ object CalendarExportManager {
      */
     fun parseBackupJSON(jsonStr: String): List<CalendarEvent> {
         val results = mutableListOf<CalendarEvent>()
-        val root = JSONObject(jsonStr)
-        val array = root.optJSONArray("events") ?: return results
+        val trimmedJson = jsonStr.trim()
+        val array = if (trimmedJson.startsWith("[")) {
+            JSONArray(trimmedJson)
+        } else {
+            JSONObject(trimmedJson).optJSONArray("events")
+                ?: throw IllegalArgumentException("Backup JSON has no events array")
+        }
 
         for (i in 0 until array.length()) {
             val obj = array.getJSONObject(i)
@@ -135,27 +155,14 @@ object CalendarExportManager {
             val hasReminder = obj.optBoolean("hasReminder", true)
             val location = obj.optString("location", "")
 
-            val startDate = try {
-                LocalDateTime.parse(startStr)
-            } catch (e: Exception) {
-                LocalDateTime.now()
-            }
+            val startDate = LocalDateTime.parse(startStr)
+            val endDate = LocalDateTime.parse(endStr)
 
-            val endDate = try {
-                LocalDateTime.parse(endStr)
-            } catch (e: Exception) {
-                startDate.plusHours(1)
-            }
+            val category = EventCategory.entries.firstOrNull {
+                it.name.equals(catName, ignoreCase = true) || it.id.equals(catName, ignoreCase = true)
+            } ?: EventCategory.OTHER
 
-            val category = try {
-                EventCategory.valueOf(catName)
-            } catch (e: Exception) {
-                EventCategory.OTHER
-            }
-
-            val recurrenceEndDate = if (recEndStr.isNotEmpty()) {
-                try { LocalDate.parse(recEndStr) } catch (e: Exception) { null }
-            } else null
+            val recurrenceEndDate = recEndStr.takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
 
             results.add(
                 CalendarEvent(

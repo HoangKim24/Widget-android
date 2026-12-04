@@ -62,7 +62,8 @@ object FindX9WallpaperRenderer {
         config: WallpaperConfig = WallpaperConfig(),
         includeSystemMockUi: Boolean = false,
         targetWidth: Int = SCREEN_WIDTH,
-        targetHeight: Int = SCREEN_HEIGHT
+        targetHeight: Int = SCREEN_HEIGHT,
+        density: Float = 2.5f
     ): Bitmap {
         val output = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
@@ -73,9 +74,20 @@ object FindX9WallpaperRenderer {
 
         // 1. VẼ HÌNH NỀN
         if (baseImage != null) {
-            val srcRect = android.graphics.Rect(0, 0, baseImage.width, baseImage.height)
+            val targetAspect = targetWidth.toFloat() / targetHeight
+            val imageAspect = baseImage.width.toFloat() / baseImage.height
+            val srcRect = if (imageAspect > targetAspect) {
+                val cropWidth = (baseImage.height * targetAspect).toInt()
+                val left = (baseImage.width - cropWidth) / 2
+                android.graphics.Rect(left, 0, left + cropWidth, baseImage.height)
+            } else {
+                val cropHeight = (baseImage.width / targetAspect).toInt()
+                val top = (baseImage.height - cropHeight) / 2
+                android.graphics.Rect(0, top, baseImage.width, top + cropHeight)
+            }
             val dstRect = android.graphics.Rect(0, 0, targetWidth, targetHeight)
-            canvas.drawBitmap(baseImage, srcRect, dstRect, null)
+            val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(baseImage, srcRect, dstRect, imagePaint)
             canvas.drawColor(Color.argb(120, 0, 0, 0))
         } else {
             val colors = config.preset.colors.map {
@@ -132,8 +144,6 @@ object FindX9WallpaperRenderer {
         }
 
         // 3. TÍNH TOÁN VỊ TRÍ CARD LỊCH (Tránh đè lên đồng hồ hệ thống màn hình khóa)
-        val baseTop = targetHeight * config.position.yRatio
-        val cardTop = baseTop + config.fineTuneYOffsetDp * 2.5f * scaleY
         val marginHorizontal = 44f * scaleX
         val cardRight = targetWidth - marginHorizontal
         val hasTodayEvents = events.any { it.occurs(today) }
@@ -141,6 +151,12 @@ object FindX9WallpaperRenderer {
             CalendarLayoutType.ROWS -> if (hasTodayEvents) 880f * scaleY else 760f * scaleY
             CalendarLayoutType.COLUMNS, CalendarLayoutType.FROSTED -> 680f * scaleY
         }
+        val safeTop = 500f * scaleY
+        val safeBottom = 400f * scaleY
+        val availableHeight = (targetHeight - safeTop - safeBottom - cardHeight).coerceAtLeast(0f)
+        val baseTop = safeTop + availableHeight * config.position.alignmentFraction
+        val maxCardTop = (targetHeight - safeBottom - cardHeight).coerceAtLeast(safeTop)
+        val cardTop = (baseTop + config.fineTuneYOffsetDp * density).coerceIn(safeTop, maxCardTop)
         val cardBottom = cardTop + cardHeight
         val cardRect = RectF(marginHorizontal, cardTop, cardRight, cardBottom)
 

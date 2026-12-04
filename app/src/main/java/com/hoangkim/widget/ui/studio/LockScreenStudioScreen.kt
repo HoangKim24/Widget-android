@@ -32,12 +32,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +50,7 @@ import com.hoangkim.widget.repository.EventRepository
 import com.hoangkim.widget.wallpaper.FindX9WallpaperRenderer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 enum class StudioTab(val title: String, val iconEmoji: String) {
@@ -86,6 +89,9 @@ fun LockScreenStudioScreen(
     var selectedTab by remember { mutableStateOf(StudioTab.BACKGROUND) }
     var customUserBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var customHexInput by remember { mutableStateOf(config.customHex ?: "") }
+    var previewHeightPx by remember { mutableIntStateOf(0) }
+    var previewHeaderHeightPx by remember { mutableIntStateOf(0) }
+    var previewCardHeightPx by remember { mutableIntStateOf(0) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -161,6 +167,7 @@ fun LockScreenStudioScreen(
                     .clip(RoundedCornerShape(32.dp))
                     .background(config.preset.brush)
                     .border(2.dp, Color.White.copy(0.18f), RoundedCornerShape(32.dp))
+                    .onSizeChanged { previewHeightPx = it.height }
             ) {
                 if (config.preset == WallpaperPreset.CUSTOM && customUserBitmap != null) {
                     Image(
@@ -176,10 +183,28 @@ fun LockScreenStudioScreen(
                     )
                 }
 
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+                    val density = LocalDensity.current
+                    val verticalPaddingPx = with(density) { 12.dp.roundToPx() }
+                    val safeTopPx = (previewHeightPx * (500f / FindX9WallpaperRenderer.SCREEN_HEIGHT)).roundToInt() - verticalPaddingPx
+                    val safeBottomPx = (previewHeightPx * (400f / FindX9WallpaperRenderer.SCREEN_HEIGHT)).roundToInt() - verticalPaddingPx
+                    val availableCardSpacePx = (constraints.maxHeight - safeTopPx - safeBottomPx - previewCardHeightPx).coerceAtLeast(0)
+                    val fineTunePx = with(density) { config.fineTuneYOffsetDp.coerceIn(-30f, 30f).dp.roundToPx() }
+                    val maxCardTopPx = (constraints.maxHeight - safeBottomPx - previewCardHeightPx).coerceAtLeast(safeTopPx)
+                    val targetCardTopPx = (safeTopPx + availableCardSpacePx * config.position.alignmentFraction + fineTunePx)
+                        .roundToInt()
+                        .coerceIn(safeTopPx, maxCardTopPx)
+                    val topSpacerPx = (targetCardTopPx - previewHeaderHeightPx).coerceAtLeast(0)
+                    val bottomSpacerPx = (constraints.maxHeight - safeBottomPx - targetCardTopPx - previewCardHeightPx).coerceAtLeast(0)
+
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                    Column(
+                        modifier = Modifier.onSizeChanged { previewHeaderHeightPx = it.height },
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                     // Cụm Nốt Ruồi Camera Selfie & Đồng hồ ColorOS
                     Box(
                         modifier = Modifier
@@ -219,25 +244,15 @@ fun LockScreenStudioScreen(
                         )
                     }
 
-                    // --- Spacer trên theo vị trí config ---
-                    val fineTuneF = config.fineTuneYOffsetDp.coerceIn(-30f, 30f)
-                    when (config.position) {
-                        CalendarPosition.TOP -> {
-                            Spacer(modifier = Modifier.height((6f + fineTuneF.coerceAtLeast(0f)).dp))
-                        }
-                        CalendarPosition.CENTER -> {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                        CalendarPosition.BOTTOM -> {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                    Spacer(modifier = Modifier.height(with(density) { topSpacerPx.toDp() }))
                     }
 
-                    // Card Lịch Tuần (vị trí do weight spacer phía trên quyết định, không dùng offset)
+                    // Card Lịch Tuần dùng chung safe area và vị trí với ảnh xuất.
                     CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = config.fontTheme.fontFamily)) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .onSizeChanged { previewCardHeightPx = it.height }
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(
                                     if (config.layoutType == CalendarLayoutType.FROSTED)
@@ -405,23 +420,15 @@ fun LockScreenStudioScreen(
                         }
                     }
 
-                    // Spacer dưới card theo vị trí config
-                    when (config.position) {
-                        CalendarPosition.TOP -> {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                        CalendarPosition.CENTER -> {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                        CalendarPosition.BOTTOM -> {
-                            Spacer(modifier = Modifier.height((6f - fineTuneF.coerceAtMost(0f)).dp))
-                        }
+                    Spacer(modifier = Modifier.height(with(density) { bottomSpacerPx.toDp() }))
+
                     }
 
-                    // Vân tay quang học Find X9
+                    // Vân tay quang học nằm cố định trong vùng an toàn phía dưới.
                     Column(
+                        modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(bottom = 6.dp)
+                        verticalArrangement = Arrangement.Bottom
                     ) {
                         Box(
                             modifier = Modifier
@@ -432,6 +439,7 @@ fun LockScreenStudioScreen(
                         ) {
                             Text("👆", fontSize = 13.sp)
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
             }
@@ -473,6 +481,8 @@ fun LockScreenStudioScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                                    }
                                 }
                             }
                         }
@@ -828,7 +838,8 @@ fun LockScreenStudioScreen(
                                                 config = config,
                                                 includeSystemMockUi = false,
                                                 targetWidth = deviceWidth,
-                                                targetHeight = deviceHeight
+                                                targetHeight = deviceHeight,
+                                                density = context.resources.displayMetrics.density
                                             )
                                             val uri = FindX9WallpaperRenderer.saveWallpaperToGallery(context, bmp)
                                             if (uri != null) {
@@ -871,7 +882,8 @@ fun LockScreenStudioScreen(
                                             config = config,
                                             includeSystemMockUi = false,
                                             targetWidth = deviceWidth,
-                                            targetHeight = deviceHeight
+                                            targetHeight = deviceHeight,
+                                            density = context.resources.displayMetrics.density
                                         )
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                             wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_LOCK)

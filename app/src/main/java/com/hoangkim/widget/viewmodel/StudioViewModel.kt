@@ -68,7 +68,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             config = _config.value,
             includeSystemMockUi = true,
             targetWidth = w,
-            targetHeight = h
+            targetHeight = h,
+            density = context.resources.displayMetrics.density
         )
     }
 
@@ -80,7 +81,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             config = _config.value,
             includeSystemMockUi = false,
             targetWidth = w,
-            targetHeight = h
+            targetHeight = h,
+            density = context.resources.displayMetrics.density
         )
     }
 

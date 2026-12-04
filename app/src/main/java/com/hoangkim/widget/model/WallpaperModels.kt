@@ -91,11 +91,11 @@ enum class CalendarFontTheme(
 enum class CalendarPosition(
     val id: String,
     val title: String,
-    val yRatio: Float
+    val alignmentFraction: Float
 ) {
-    TOP("top", "Dưới Giờ", 0.31f),
-    CENTER("center", "Ở Giữa", 0.42f),
-    BOTTOM("bottom", "Dưới Đáy", 0.54f)
+    TOP("top", "Dưới Giờ", 0f),
+    CENTER("center", "Ở Giữa", 0.5f),
+    BOTTOM("bottom", "Dưới Đáy", 1f)
 }
 
 // 5. Màu sắc điểm nhấn & Color Hunt (khớp 100% bảng màu iOS)
